@@ -46,6 +46,32 @@ interface WorkspaceModalProps {
   onUserChange: (u: User | null, token: string | null) => void;
 }
 
+const WORKSPACE_DRAFT_KEY = 'kaddish_workspace_draft_v1';
+
+interface WorkspaceDraft {
+  activeTab: 'docs' | 'calendar' | 'drive';
+  dedicationName: string;
+  customNotes: string;
+  calSummary: string;
+  calDate: string;
+  calRecurrence: boolean;
+  newName: string;
+  newHebrewName: string;
+  newDate: string;
+  newRelation: string;
+}
+
+function loadWorkspaceDraft(): Partial<WorkspaceDraft> {
+  try {
+    const raw = sessionStorage.getItem(WORKSPACE_DRAFT_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
   isOpen,
   onClose,
@@ -55,7 +81,13 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
   token,
   onUserChange,
 }) => {
-  const [activeTab, setActiveTab] = useState<'docs' | 'calendar' | 'drive'>('docs');
+  const initialDraft = React.useMemo(() => loadWorkspaceDraft(), []);
+
+  const [activeTab, setActiveTab] = useState<'docs' | 'calendar' | 'drive'>(() =>
+    initialDraft.activeTab === 'calendar' || initialDraft.activeTab === 'drive'
+      ? initialDraft.activeTab
+      : 'docs'
+  );
   const [isLoading, setIsLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{
     type: 'success' | 'error' | 'info';
@@ -64,17 +96,20 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
   } | null>(null);
 
   // Docs Export State
-  const [dedicationName, setDedicationName] = useState('');
-  const [customNotes, setCustomNotes] = useState('');
+  const [dedicationName, setDedicationName] = useState<string>(() => initialDraft.dedicationName || '');
+  const [customNotes, setCustomNotes] = useState<string>(() => initialDraft.customNotes || '');
   const [lastCreatedDocUrl, setLastCreatedDocUrl] = useState<string | null>(null);
 
   // Calendar State
-  const [calSummary, setCalSummary] = useState('');
-  const [calDate, setCalDate] = useState(() => {
+  const [calSummary, setCalSummary] = useState<string>(() => initialDraft.calSummary || '');
+  const [calDate, setCalDate] = useState<string>(() => {
+    if (initialDraft.calDate) return initialDraft.calDate;
     const today = new Date();
     return today.toISOString().split('T')[0];
   });
-  const [calRecurrence, setCalRecurrence] = useState(true);
+  const [calRecurrence, setCalRecurrence] = useState<boolean>(() =>
+    typeof initialDraft.calRecurrence === 'boolean' ? initialDraft.calRecurrence : true
+  );
   const [calEvents, setCalEvents] = useState<GoogleCalendarEventItem[]>([]);
 
   // Hazkarot State
@@ -86,10 +121,10 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
       return [];
     }
   });
-  const [newName, setNewName] = useState('');
-  const [newHebrewName, setNewHebrewName] = useState('');
-  const [newDate, setNewDate] = useState('');
-  const [newRelation, setNewRelation] = useState('');
+  const [newName, setNewName] = useState<string>(() => initialDraft.newName || '');
+  const [newHebrewName, setNewHebrewName] = useState<string>(() => initialDraft.newHebrewName || '');
+  const [newDate, setNewDate] = useState<string>(() => initialDraft.newDate || '');
+  const [newRelation, setNewRelation] = useState<string>(() => initialDraft.newRelation || '');
 
   // Drive Files
   const [driveFiles, setDriveFiles] = useState<DriveFileInfo[]>([]);
@@ -106,6 +141,38 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
     description: '',
     onConfirm: () => {},
   });
+
+  // Persist Workspace form drafts continuously so OAuth popups, date pickers, or reloads never lose typed fields
+  useEffect(() => {
+    try {
+      const draft: WorkspaceDraft = {
+        activeTab,
+        dedicationName,
+        customNotes,
+        calSummary,
+        calDate,
+        calRecurrence,
+        newName,
+        newHebrewName,
+        newDate,
+        newRelation,
+      };
+      sessionStorage.setItem(WORKSPACE_DRAFT_KEY, JSON.stringify(draft));
+    } catch {
+      // ignore
+    }
+  }, [
+    activeTab,
+    dedicationName,
+    customNotes,
+    calSummary,
+    calDate,
+    calRecurrence,
+    newName,
+    newHebrewName,
+    newDate,
+    newRelation,
+  ]);
 
   useEffect(() => {
     try {
@@ -127,7 +194,7 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleSignIn = async () => {
+  const handleSignIn = async (): Promise<{ user: User; accessToken: string } | null> => {
     setIsLoading(true);
     setStatusMessage(null);
     try {
@@ -138,12 +205,15 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
           type: 'success',
           text: `Conectado como ${res.user.displayName || res.user.email}`,
         });
+        return res;
       }
+      return null;
     } catch (err: any) {
       setStatusMessage({
         type: 'error',
         text: err.message || 'Error al iniciar sesión con Google.',
       });
+      return null;
     } finally {
       setIsLoading(false);
     }
@@ -175,8 +245,8 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
   // -------------------------------------------------------------
   const handleExportDoc = async () => {
     if (!user || !token) {
-      handleSignIn();
-      return;
+      const auth = await handleSignIn();
+      if (!auth) return;
     }
 
     setConfirmDialog({
@@ -223,14 +293,20 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
     }
   };
 
-  const handleAddCalendarEvent = (e: React.FormEvent) => {
+  const handleAddCalendarEvent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !token) {
-      handleSignIn();
+    if (!calSummary.trim() || !calDate) {
+      setStatusMessage({
+        type: 'error',
+        text: 'Por favor ingresa el nombre del evento o familiar y la fecha antes de agendar.',
+      });
       return;
     }
 
-    if (!calSummary.trim() || !calDate) return;
+    if (!user || !token) {
+      const auth = await handleSignIn();
+      if (!auth) return;
+    }
 
     setConfirmDialog({
       isOpen: true,
@@ -310,7 +386,13 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
   // -------------------------------------------------------------
   const handleAddHazkara = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName.trim()) return;
+    if (!newName.trim()) {
+      setStatusMessage({
+        type: 'error',
+        text: 'Por favor escribe al menos el nombre en español antes de agregar.',
+      });
+      return;
+    }
     const item: HazkaraRecord = {
       id: Date.now().toString(),
       name: newName.trim(),
@@ -318,7 +400,19 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
       dateGregorian: newDate.trim() || undefined,
       relation: newRelation.trim() || undefined,
     };
-    setHazkarot([item, ...hazkarot]);
+    setHazkarot((prev) => {
+      const updated = [item, ...prev];
+      try {
+        localStorage.setItem('kaddish_local_hazkarot', JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
+    setStatusMessage({
+      type: 'success',
+      text: `"${item.name}" guardado en tu lista de Hazkarot.`,
+    });
     setNewName('');
     setNewHebrewName('');
     setNewDate('');
@@ -326,13 +420,21 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
   };
 
   const handleDeleteHazkara = (id: string) => {
-    setHazkarot(hazkarot.filter((h) => h.id !== id));
+    setHazkarot((prev) => {
+      const updated = prev.filter((h) => h.id !== id);
+      try {
+        localStorage.setItem('kaddish_local_hazkarot', JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
   };
 
   const handleSaveToDrive = async () => {
     if (!user || !token) {
-      handleSignIn();
-      return;
+      const auth = await handleSignIn();
+      if (!auth) return;
     }
 
     setConfirmDialog({
@@ -442,6 +544,7 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="p-1.5 rounded-lg text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 hover:bg-stone-200/50 dark:hover:bg-stone-800 transition-colors"
           >
@@ -686,7 +789,15 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
                   Crea eventos en tu Google Calendar con recordatorios previos para no olvidar los aniversarios de fallecimiento (Yahrzeit / Hazkará) y acudir a la sinagoga a recitar Kadish Yatom.
                 </p>
 
-                <form onSubmit={handleAddCalendarEvent} className="space-y-3 pt-2">
+                <form
+                  onSubmit={handleAddCalendarEvent}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && (e.target as HTMLElement)?.tagName === 'INPUT') {
+                      e.preventDefault();
+                    }
+                  }}
+                  className="space-y-3 pt-2"
+                >
                   <div>
                     <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
                       Nombre del evento o familiar *:
@@ -821,7 +932,15 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
                   </span>
                 </div>
 
-                <form onSubmit={handleAddHazkara} className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <form
+                  onSubmit={handleAddHazkara}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && (e.target as HTMLElement)?.tagName === 'INPUT') {
+                      e.preventDefault();
+                    }
+                  }}
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+                >
                   <input
                     type="text"
                     required

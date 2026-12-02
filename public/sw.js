@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kadish-yurzaid-v5';
+const CACHE_NAME = 'kadish-yurzaid-v9';
 const PRECACHE_URLS = [
   '/',
   '/index.html',

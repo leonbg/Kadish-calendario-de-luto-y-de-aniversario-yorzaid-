@@ -45,6 +45,7 @@ interface KaddishCalculatorModalProps {
   }) => void;
   googleUser: User | null;
   googleToken: string | null;
+  onGoogleUserChange?: (u: User | null, token: string | null) => void;
   onOpenWorkspace: () => void;
 }
 
@@ -106,6 +107,7 @@ export const KaddishCalculatorModal: React.FC<KaddishCalculatorModalProps> = ({
   onSaveHazkara,
   googleUser,
   googleToken,
+  onGoogleUserChange,
 }) => {
   const initialDraft = useMemo(() => loadSavedDraft(), []);
 
@@ -412,6 +414,7 @@ export const KaddishCalculatorModal: React.FC<KaddishCalculatorModalProps> = ({
           setIsScheduling(false);
           return;
         }
+        onGoogleUserChange?.(authRes.user, authRes.accessToken);
       }
 
       const firstY = calculation.upcomingYahrzeits[0];

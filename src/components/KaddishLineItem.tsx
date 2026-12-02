@@ -115,6 +115,7 @@ export const KaddishLineItem: React.FC<KaddishLineItemProps> = ({
           >
             {line.hasAseretVariant &&
             line.variantHighlight &&
+            (!line.hebrewAseret || isAseretEffective) &&
             currentHebrew.includes(line.variantHighlight.hebrewAseret) ? (
               <>
                 {currentHebrew.split(line.variantHighlight.hebrewAseret)[0]}
@@ -124,6 +125,17 @@ export const KaddishLineItem: React.FC<KaddishLineItemProps> = ({
                 >
                   {line.variantHighlight.hebrewAseret}
                 </span>
+                {isAseretEffective && line.variantHighlight.hebrewStandardWord && (
+                  <>
+                    {' '}
+                    <span
+                      className="text-stone-600 dark:text-stone-400 font-normal"
+                      title="Resto del año"
+                    >
+                      {line.variantHighlight.hebrewStandardWord}
+                    </span>
+                  </>
+                )}
                 {currentHebrew.split(line.variantHighlight.hebrewAseret)[1]}
               </>
             ) : (
@@ -147,6 +159,7 @@ export const KaddishLineItem: React.FC<KaddishLineItemProps> = ({
           >
             {line.hasAseretVariant &&
             currentHighlightTranslit &&
+            (!line.translitAseret || isAseretEffective) &&
             currentTranslit.includes(currentHighlightTranslit) ? (
               <>
                 {currentTranslit.split(currentHighlightTranslit)[0]}
@@ -156,6 +169,17 @@ export const KaddishLineItem: React.FC<KaddishLineItemProps> = ({
                 >
                   {currentHighlightTranslit}
                 </span>
+                {isAseretEffective && line.variantHighlight?.translitStandardWord && (
+                  <>
+                    {' '}
+                    <span
+                      className="text-stone-600 dark:text-stone-400 font-normal"
+                      title="Resto del año"
+                    >
+                      {line.variantHighlight.translitStandardWord}
+                    </span>
+                  </>
+                )}
                 {currentTranslit.split(currentHighlightTranslit)[1]}
               </>
             ) : (

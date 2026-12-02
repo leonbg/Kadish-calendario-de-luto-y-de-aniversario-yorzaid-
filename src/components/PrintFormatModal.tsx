@@ -226,9 +226,45 @@ export const PrintFormatModal: React.FC<PrintFormatModalProps> = ({
   const [includeDecorativeBorder, setIncludeDecorativeBorder] = useState(true);
   const [duplicateTwoUp, setDuplicateTwoUp] = useState(true);
 
-  const [dedicationName, setDedicationName] = useState('');
-  const [dedicationHebrewName, setDedicationHebrewName] = useState('');
-  const [dedicationDate, setDedicationDate] = useState('');
+  const [dedicationName, setDedicationName] = useState<string>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('kaddish_print_dedication_v1') || '{}');
+      return typeof saved.name === 'string' ? saved.name : '';
+    } catch {
+      return '';
+    }
+  });
+  const [dedicationHebrewName, setDedicationHebrewName] = useState<string>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('kaddish_print_dedication_v1') || '{}');
+      return typeof saved.hebrewName === 'string' ? saved.hebrewName : '';
+    } catch {
+      return '';
+    }
+  });
+  const [dedicationDate, setDedicationDate] = useState<string>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('kaddish_print_dedication_v1') || '{}');
+      return typeof saved.date === 'string' ? saved.date : '';
+    } catch {
+      return '';
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        'kaddish_print_dedication_v1',
+        JSON.stringify({
+          name: dedicationName,
+          hebrewName: dedicationHebrewName,
+          date: dedicationDate,
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [dedicationName, dedicationHebrewName, dedicationDate]);
 
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [pdfFeedback, setPdfFeedback] = useState<{
@@ -239,6 +275,7 @@ export const PrintFormatModal: React.FC<PrintFormatModalProps> = ({
   } | null>(null);
 
   const printIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const prevIsOpenRef = useRef<boolean>(false);
 
   useEffect(() => {
     return () => {
@@ -249,7 +286,9 @@ export const PrintFormatModal: React.FC<PrintFormatModalProps> = ({
   }, [pdfFeedback?.blobUrl]);
 
   useEffect(() => {
-    if (isOpen) {
+    const justOpened = isOpen && !prevIsOpenRef.current;
+    prevIsOpenRef.current = isOpen;
+    if (justOpened) {
       setPrintTranslitTradition(translitTradition || 'sefaradi');
       if (activePrayer.id === 'yatom' || activePrayer.id === 'derabanan') {
         setSelectedKaddishType('derabanan');
@@ -400,10 +439,7 @@ export const PrintFormatModal: React.FC<PrintFormatModalProps> = ({
       : 'Todo el año';
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-150"
-      onClick={onClose}
-    >
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-150">
       {/* Off-screen visible-dimension iframe for native printing */}
       <iframe
         ref={printIframeRef}
@@ -878,8 +914,8 @@ export const PrintFormatModal: React.FC<PrintFormatModalProps> = ({
                           },
                           {
                             id: 'marked_aseret',
-                            title: 'Solo Aseret (Marcado)',
-                            sub: 'Resalta únicamente וּלְעֵלָּא y el prefijo הַ',
+                            title: 'Con Aseret marcado',
+                            sub: 'Mantiene «min kol» y marca «וּלְעֵלָּא מִכָּל» y «הַ» para Aseret',
                           },
                         ] as { id: AseretPrintVariant; title: string; sub: string }[]
                       ).map((mode) => (

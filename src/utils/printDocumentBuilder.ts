@@ -210,14 +210,14 @@ export function buildPrintDocument(options: PrintDocumentOptions): PrintDocument
       if (isLeilaLine) {
         heb = heb.replace(
           /לְעֵלָּא מִן כָּל/,
-          'לְעֵלָּא <span class="aseret-exceptional-heb" title="Excepcional en Aseret Yemei Teshuvá">וּלְעֵלָּא</span> מִכָּל'
+          'לְעֵלָּא <span class="aseret-exceptional-heb" title="Solo en Aseret Yemei Teshuvá (en lugar de מִן כָּל)">וּלְעֵלָּא מִכָּל</span> מִן כָּל'
         );
         const baseLeila = isIvris ? "Le'éiló" : "Le'élá";
         const addedUl = isIvris ? "ul'éiló" : "ul'élá";
         const mikol = isIvris ? 'mikol' : 'mikól';
         fon = fon.replace(
           /Le'[ée]i?l[óáa]\s+min\s+kol/i,
-          `${baseLeila} <span class="aseret-exceptional-fon" title="Excepcional en Aseret Yemei Teshuvá">${addedUl}</span> ${mikol}`
+          `${baseLeila} <span class="aseret-exceptional-fon" title="Solo en Aseret Yemei Teshuvá (en lugar de min kol)">${addedUl} ${mikol}</span> min kol`
         );
         esp = `Por encima <span class="aseret-exceptional-fon">y más allá</span> de toda bendición, cántico, alabanza y consuelo que se expresan en el mundo; y decid: Amén.`;
       } else if (isOsehLine) {
@@ -241,13 +241,14 @@ export function buildPrintDocument(options: PrintDocumentOptions): PrintDocument
       if (isLeilaLine) {
         heb = heb.replace(
           /לְעֵלָּא מִן כָּל/,
-          'לְעֵלָּא <span class="aseret-inline-note">(וּלְעֵלָּא)</span> מִן כָּל'
+          'לְעֵלָּא <span class="aseret-inline-note">(וּלְעֵלָּא מִכָּל)</span> מִן כָּל'
         );
         const stdLeila = isIvris ? "Le'éiló" : "Le'élá";
         const aseretAdd = isIvris ? "ul'éiló" : "ul'élá";
+        const mikol = isIvris ? 'mikol' : 'mikól';
         fon = fon.replace(
           /Le'[ée]i?l[óáa]\s+min\s+kol/i,
-          `${stdLeila} <span class="aseret-inline-note">(${aseretAdd})</span> min kol`
+          `${stdLeila} <span class="aseret-inline-note">(${aseretAdd} ${mikol})</span> min kol`
         );
         esp = esp.replace(
           /Por encima de toda/i,
@@ -773,9 +774,9 @@ export function buildPrintDocument(options: PrintDocumentOptions): PrintDocument
             <span class="mini-title-heb" dir="rtl">${isUniversalProposal ? 'קַדִּישׁ דְּרַבָּנָן / יָתוֹם (כְּלָלִי)' : prayer.titleHebrew}</span>
             ${
               aseretVariant === 'marked_aseret'
-                ? '<span class="mini-aseret-pill" dir="rtl">✦ עשי״ת: (וּלְעֵלָּא / הַ) לר״ה–יוה״כ בלבד</span>'
+                ? '<span class="mini-aseret-pill" dir="rtl">✦ עשי״ת: (וּלְעֵלָּא מִכָּל / הַ) לר״ה–יוה״כ בלבד</span>'
                 : aseretVariant === 'annotated'
-                ? '<span class="mini-aseret-pill is-annotated" dir="rtl">✦ בסוגריים (וּלְעֵלָּא / הַ) = עשי״ת בלבד</span>'
+                ? '<span class="mini-aseret-pill is-annotated" dir="rtl">✦ בסוגריים (וּלְעֵלָּא מִכָּל / הַ) = עשי״ת בלבד</span>'
                 : ''
             }
           </div>
@@ -873,9 +874,9 @@ export function buildPrintDocument(options: PrintDocumentOptions): PrintDocument
             <span class="mini-title-fon">${isUniversalProposal ? 'Kadish DeRabbanan / Yatom (Universal)' : prayer.titleSpanish}</span>
             ${
               aseretVariant === 'marked_aseret'
-                ? '<span class="mini-aseret-pill">✦ Marcado (ul\'élá / Ha) = Solo Aseret (R. Hashaná–Kipur)</span>'
+                ? `<span class="mini-aseret-pill">✦ Marcado (${isIvris ? "ul'éiló mikol / ha" : "ul'élá mikól / Ha"}) = Solo Aseret (en lugar de min kol)</span>`
                 : aseretVariant === 'annotated'
-                ? '<span class="mini-aseret-pill is-annotated">✦ Entre ( ) = Solo en Aseret Yemei Teshuvá</span>'
+                ? '<span class="mini-aseret-pill is-annotated">✦ Entre ( ) = Solo en Aseret Yemei Teshuvá (reemplaza min kol)</span>'
                 : ''
             }
           </div>

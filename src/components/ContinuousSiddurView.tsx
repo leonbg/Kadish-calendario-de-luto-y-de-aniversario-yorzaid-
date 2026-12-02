@@ -78,10 +78,12 @@ export const ContinuousSiddurView: React.FC<ContinuousSiddurViewProps> = React.m
             {prayer.lines.map((line, index) => {
               const currentHebrew = isAseretEffective && line.hebrewAseret ? line.hebrewAseret : line.hebrew;
               const isPlayingThisLine = playingLineId === line.id;
-              const highlightHeb =
-                line.hasAseretVariant && line.variantHighlight
-                  ? line.variantHighlight.hebrewAseret
-                  : '';
+              const showVariantHighlight =
+                Boolean(line.hasAseretVariant && line.variantHighlight) &&
+                (!line.hebrewAseret || isAseretEffective);
+              const highlightHeb = showVariantHighlight && line.variantHighlight
+                ? line.variantHighlight.hebrewAseret
+                : '';
               const splitIdx = highlightHeb ? currentHebrew.indexOf(highlightHeb) : -1;
 
               return (
@@ -108,6 +110,17 @@ export const ContinuousSiddurView: React.FC<ContinuousSiddurViewProps> = React.m
                       >
                         {highlightHeb}
                       </span>
+                      {isAseretEffective && line.variantHighlight?.hebrewStandardWord && (
+                        <>
+                          {' '}
+                          <span
+                            className="text-stone-600 dark:text-stone-400 font-normal"
+                            title="Resto del año"
+                          >
+                            {line.variantHighlight.hebrewStandardWord}
+                          </span>
+                        </>
+                      )}
                       {currentHebrew.slice(splitIdx + highlightHeb.length)}
                     </span>
                   ) : (
@@ -147,8 +160,11 @@ export const ContinuousSiddurView: React.FC<ContinuousSiddurViewProps> = React.m
                 ? line.inlineResponse.translitIvris
                 : line.inlineResponse?.translit;
               const isPlayingThisLine = playingLineId === line.id;
+              const showVariantHighlight =
+                Boolean(line.hasAseretVariant && currentHighlightTranslit) &&
+                (!line.translitAseret || isAseretEffective);
               const trSplitIdx =
-                line.hasAseretVariant && currentHighlightTranslit
+                showVariantHighlight && currentHighlightTranslit
                   ? currentTranslit.indexOf(currentHighlightTranslit)
                   : -1;
 
@@ -176,6 +192,17 @@ export const ContinuousSiddurView: React.FC<ContinuousSiddurViewProps> = React.m
                       >
                         {currentHighlightTranslit}
                       </span>
+                      {isAseretEffective && line.variantHighlight?.translitStandardWord && (
+                        <>
+                          {' '}
+                          <span
+                            className="text-stone-600 dark:text-stone-400 font-normal"
+                            title="Resto del año"
+                          >
+                            {line.variantHighlight.translitStandardWord}
+                          </span>
+                        </>
+                      )}
                       {currentTranslit.slice(trSplitIdx + currentHighlightTranslit.length)}
                     </span>
                   ) : (
@@ -247,9 +274,23 @@ export const ContinuousSiddurView: React.FC<ContinuousSiddurViewProps> = React.m
                     {hebSplitIdx !== -1 && line.variantHighlight ? (
                       <>
                         {currentHebrew.slice(0, hebSplitIdx)}
-                        <span className="bg-amber-200/90 dark:bg-amber-900/80 text-amber-950 dark:text-amber-100 px-1 rounded font-bold underline decoration-amber-500 decoration-2 underline-offset-4">
+                        <span
+                          className="bg-amber-200/90 dark:bg-amber-900/80 text-amber-950 dark:text-amber-100 px-1 rounded font-bold underline decoration-amber-500 decoration-2 underline-offset-4"
+                          title={line.variantHighlight.tagLabel?.es}
+                        >
                           {line.variantHighlight.hebrewAseret}
                         </span>
+                        {isAseretEffective && line.variantHighlight.hebrewStandardWord && (
+                          <>
+                            {' '}
+                            <span
+                              className="text-stone-600 dark:text-stone-400 font-normal"
+                              title="Resto del año"
+                            >
+                              {line.variantHighlight.hebrewStandardWord}
+                            </span>
+                          </>
+                        )}
                         {currentHebrew.slice(hebSplitIdx + line.variantHighlight.hebrewAseret.length)}
                       </>
                     ) : (
@@ -270,9 +311,23 @@ export const ContinuousSiddurView: React.FC<ContinuousSiddurViewProps> = React.m
                     {trSplitIdx !== -1 && currentHighlightTranslit ? (
                       <>
                         {currentTranslit.slice(0, trSplitIdx)}
-                        <span className="bg-amber-200/90 dark:bg-amber-900/80 text-amber-950 dark:text-amber-100 px-1 rounded font-bold">
+                        <span
+                          className="bg-amber-200/90 dark:bg-amber-900/80 text-amber-950 dark:text-amber-100 px-1 rounded font-bold"
+                          title={line.variantHighlight?.tagLabel?.es}
+                        >
                           {currentHighlightTranslit}
                         </span>
+                        {isAseretEffective && line.variantHighlight?.translitStandardWord && (
+                          <>
+                            {' '}
+                            <span
+                              className="text-stone-600 dark:text-stone-400 font-normal"
+                              title="Resto del año"
+                            >
+                              {line.variantHighlight.translitStandardWord}
+                            </span>
+                          </>
+                        )}
                         {currentTranslit.slice(trSplitIdx + currentHighlightTranslit.length)}
                       </>
                     ) : (

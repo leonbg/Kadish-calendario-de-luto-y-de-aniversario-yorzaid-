@@ -98,21 +98,26 @@ export function calculateNextYahrzeit(
 
   let candidate = getYahrzeitForYear(targetHYear);
 
-  // If candidate dayGreg is in the past, advance to next year
+  // If candidate dayGreg is in the past, advance to next year and recompute midnight timestamp
   const refMidnight = new Date(
     safeRefDate.getFullYear(),
     safeRefDate.getMonth(),
     safeRefDate.getDate()
   ).getTime();
-  const candidateMidnight = new Date(
+  let candidateMidnight = new Date(
     candidate.dayGreg.getFullYear(),
     candidate.dayGreg.getMonth(),
     candidate.dayGreg.getDate()
   ).getTime();
 
-  if (candidateMidnight < refMidnight) {
+  while (candidateMidnight < refMidnight) {
     targetHYear += 1;
     candidate = getYahrzeitForYear(targetHYear);
+    candidateMidnight = new Date(
+      candidate.dayGreg.getFullYear(),
+      candidate.dayGreg.getMonth(),
+      candidate.dayGreg.getDate()
+    ).getTime();
   }
 
   const diffMs = candidateMidnight - refMidnight;
@@ -162,13 +167,14 @@ export function calculateNextYahrzeit(
 }
 
 /**
- * Calculates the Yahrzeit occurrence for a relative specifically falling in targetGregorianYear.
- * Guarantees that browsing past or future years in the calendar displays candles accurately.
+ * Calculates ALL Yahrzeit occurrences for a relative falling in targetGregorianYear.
+ * Because a Hebrew year (~354 days) is shorter than a Gregorian year (365 days),
+ * the same Hebrew anniversary can occur twice in one Gregorian year (e.g., early January and late December).
  */
-export function calculateYahrzeitForSpecificYear(
+export function calculateYahrzeitsForSpecificYear(
   item: FamilyMemorialItem,
   targetGregorianYear: number
-): UpcomingYahrzeitCalculation {
+): UpcomingYahrzeitCalculation[] {
   const baseHDate = getBaseHebrewDateFromItem(item);
   const deathDay = baseHDate.getDate();
   const deathMonth = baseHDate.getMonthName();
@@ -179,7 +185,6 @@ export function calculateYahrzeitForSpecificYear(
       ? Math.round(targetGregorianYear)
       : new Date().getFullYear();
 
-  // Test Hebrew years that correspond to targetGregorianYear
   const candidateHYears = [
     safeTargetGregYear + 3759,
     safeTargetGregYear + 3760,
@@ -187,7 +192,7 @@ export function calculateYahrzeitForSpecificYear(
     safeTargetGregYear + 3762,
   ];
 
-  let selectedCandidate: { dayGreg: Date; eveGreg: Date; hDate: HDate; hYear: number } | null = null;
+  const matchedCandidates: { dayGreg: Date; eveGreg: Date; hDate: HDate; hYear: number }[] = [];
 
   for (const hYear of candidateHYears) {
     let targetMonth = deathMonth;
@@ -212,111 +217,141 @@ export function calculateYahrzeitForSpecificYear(
       dayGreg.getFullYear() === safeTargetGregYear ||
       eveGreg.getFullYear() === safeTargetGregYear
     ) {
-      selectedCandidate = { dayGreg, eveGreg, hDate: hDateTemp, hYear };
-      break;
+      matchedCandidates.push({ dayGreg, eveGreg, hDate: hDateTemp, hYear });
     }
   }
 
-  // Fallback if none matched
-  if (!selectedCandidate) {
-    return calculateNextYahrzeit(item, new Date(safeTargetGregYear, 0, 1));
+  if (matchedCandidates.length === 0) {
+    return [calculateNextYahrzeit(item, new Date(safeTargetGregYear, 0, 1))];
   }
-
-  const { dayGreg, eveGreg, hDate, hYear } = selectedCandidate;
 
   const today = new Date();
   const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
-  const dayMidnight = new Date(dayGreg.getFullYear(), dayGreg.getMonth(), dayGreg.getDate()).getTime();
-  const diffMs = dayMidnight - todayMidnight;
-  const daysRemaining = Math.round(diffMs / (1000 * 60 * 60 * 24));
 
-  const isToday = daysRemaining === 0;
-  const isTomorrow = daysRemaining === 1;
-  const isWithin30Days = daysRemaining >= 0 && daysRemaining <= 30;
-  const isWithinMonth =
-    dayGreg.getMonth() === today.getMonth() && dayGreg.getFullYear() === today.getFullYear();
+  return matchedCandidates.map(({ dayGreg, eveGreg, hDate, hYear }) => {
+    const dayMidnight = new Date(dayGreg.getFullYear(), dayGreg.getMonth(), dayGreg.getDate()).getTime();
+    const diffMs = dayMidnight - todayMidnight;
+    const daysRemaining = Math.round(diffMs / (1000 * 60 * 60 * 24));
 
-  const calculatedYearCount = Math.max(1, hYear - deathYear);
+    const isToday = daysRemaining === 0;
+    const isTomorrow = daysRemaining === 1;
+    const isWithin30Days = daysRemaining >= 0 && daysRemaining <= 30;
+    const isWithinMonth =
+      dayGreg.getMonth() === today.getMonth() && dayGreg.getFullYear() === today.getFullYear();
 
-  const monthEs =
-    HEBREW_MONTHS_LIST.find((m) => m.id === hDate.getMonthName())?.nameEs ||
-    hDate.getMonthName();
+    const calculatedYearCount = Math.max(1, hYear - deathYear);
 
-  const hebrewDateString = `${hDate.getDate()} de ${monthEs} (${safeGematriya(hDate.getDate())})`;
+    const monthEs =
+      HEBREW_MONTHS_LIST.find((m) => m.id === hDate.getMonthName())?.nameEs ||
+      hDate.getMonthName();
 
-  const instructions = `El ${calculatedYearCount}º Yurzaid comienza al atardecer del ${formatSpanishDate(
-    eveGreg
-  )} (encendido de la vela de 24 horas y Kadish en Arbit) y concluye al anochecer del ${formatSpanishDate(
-    dayGreg
-  )} (Kadish en Shajarit y Minjá).`;
+    const hebrewDateString = `${hDate.getDate()} de ${monthEs} (${safeGematriya(hDate.getDate())})`;
 
-  return {
-    relative: item,
-    hebrewDateString,
-    deathHebrewYear: deathYear,
-    calculatedYearCount,
-    nextEveDate: eveGreg,
-    nextEveFormatted: formatSpanishDate(eveGreg),
-    nextDayDate: dayGreg,
-    nextDayFormatted: formatSpanishDate(dayGreg),
-    daysRemaining,
-    isToday,
-    isTomorrow,
-    isWithin30Days,
-    isWithinMonth,
-    instructions,
-  };
+    const instructions = `El ${calculatedYearCount}º Yurzaid comienza al atardecer del ${formatSpanishDate(
+      eveGreg
+    )} (encendido de la vela de 24 horas y Kadish en Arbit) y concluye al anochecer del ${formatSpanishDate(
+      dayGreg
+    )} (Kadish en Shajarit y Minjá).`;
+
+    return {
+      relative: item,
+      hebrewDateString,
+      deathHebrewYear: deathYear,
+      calculatedYearCount,
+      nextEveDate: eveGreg,
+      nextEveFormatted: formatSpanishDate(eveGreg),
+      nextDayDate: dayGreg,
+      nextDayFormatted: formatSpanishDate(dayGreg),
+      daysRemaining,
+      isToday,
+      isTomorrow,
+      isWithin30Days,
+      isWithinMonth,
+      instructions,
+    };
+  });
 }
 
 /**
- * Loads family memorials from localStorage.
+ * Calculates the primary Yahrzeit occurrence for a relative falling in targetGregorianYear.
+ */
+export function calculateYahrzeitForSpecificYear(
+  item: FamilyMemorialItem,
+  targetGregorianYear: number
+): UpcomingYahrzeitCalculation {
+  return calculateYahrzeitsForSpecificYear(item, targetGregorianYear)[0];
+}
+
+const LEGACY_SAMPLE_SIGNATURES = new Map<string, string>([
+  ['sample-1', 'david ben yosef'],
+  ['sample-2', 'sarah bat avraham'],
+  ['sample-3', 'yitzjak cohen'],
+]);
+
+/**
+ * Loads family memorials from localStorage (sanitized, deduplicated, and free of untouched legacy demo records).
  */
 export function loadFamilyMemorials(): FamilyMemorialItem[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      // Seed with initial realistic samples if first time
-      const defaultSamples: FamilyMemorialItem[] = [
-        {
-          id: 'sample-1',
-          name: 'David ben Yosef',
-          hebrewName: 'דָּוִד בֶּן יוֹסֵף',
-          relationship: 'father',
-          inputType: 'hebrew',
-          hebrewDay: 15,
-          hebrewMonth: 'Tishrei',
-          hebrewYear: 5778,
-          notes: 'Encender vela de aceite de oliva y decir Kadish en Minyán Sefaradí',
-          createdAt: new Date().toISOString(),
-        },
-        {
-          id: 'sample-2',
-          name: 'Sarah bat Avraham',
-          hebrewName: 'שָׂרָה בַּת אַבְרָהָם',
-          relationship: 'mother',
-          inputType: 'gregorian',
-          gregorianDate: '2019-10-18',
-          afterSunset: true,
-          notes: 'Madre querida. Donar tzedaká en su memoria.',
-          createdAt: new Date().toISOString(),
-        },
-        {
-          id: 'sample-3',
-          name: 'Yitzjak Cohen',
-          hebrewName: 'יִצְחָק בֶּן שְׁלֹמֹה',
-          relationship: 'grandfather_paternal',
-          inputType: 'hebrew',
-          hebrewDay: 10,
-          hebrewMonth: 'Cheshvan',
-          hebrewYear: 5765,
-          notes: 'Abuelo querido',
-          createdAt: new Date().toISOString(),
-        },
-      ];
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(defaultSamples));
-      return defaultSamples;
+      return [];
     }
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    const seenIds = new Set<string>();
+    const seenSignatures = new Set<string>();
+    const cleaned: FamilyMemorialItem[] = [];
+    let mutated = false;
+
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') {
+        mutated = true;
+        continue;
+      }
+      const name = typeof item.name === 'string' ? item.name.trim() : '';
+      if (!name) {
+        mutated = true;
+        continue;
+      }
+      const id =
+        typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `mem-${cleaned.length}`;
+
+      // Strip untouched legacy demo records from earlier app versions
+      const legacySampleName = LEGACY_SAMPLE_SIGNATURES.get(id);
+      if (legacySampleName && name.toLowerCase() === legacySampleName) {
+        mutated = true;
+        continue;
+      }
+
+      if (seenIds.has(id)) {
+        mutated = true;
+        continue;
+      }
+
+      // Deduplicate exact same person + date saved twice (e.g. calculator + manual)
+      const dateKey =
+        item.inputType === 'hebrew'
+          ? `h:${item.hebrewDay ?? ''}-${item.hebrewMonth ?? ''}-${item.hebrewYear ?? ''}`
+          : `g:${item.gregorianDate ?? ''}-${Boolean(item.afterSunset)}`;
+      const signature = `${name.toLowerCase()}|${dateKey}`;
+      if (seenSignatures.has(signature)) {
+        mutated = true;
+        continue;
+      }
+
+      seenIds.add(id);
+      seenSignatures.add(signature);
+      cleaned.push({ ...item, id, name });
+    }
+
+    if (mutated) {
+      saveFamilyMemorials(cleaned);
+    }
+
+    return cleaned;
   } catch {
     return [];
   }

@@ -32,6 +32,7 @@ class RootErrorBoundary extends React.Component<
     try {
       sessionStorage.removeItem('kaddish_calculator_open');
       sessionStorage.removeItem('kaddish_family_calendar_open');
+      sessionStorage.removeItem('kaddish_workspace_open');
     } catch {
       // ignore
     }

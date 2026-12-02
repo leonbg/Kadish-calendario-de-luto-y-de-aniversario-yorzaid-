@@ -1,4 +1,5 @@
 import type { Auth, GoogleAuthProvider, User } from 'firebase/auth';
+import firebaseAppletConfig from '../../firebase-applet-config.json';
 import { KaddishPrayer } from '../types/kaddish';
 
 interface FirebaseClientConfig {
@@ -10,26 +11,8 @@ interface FirebaseClientConfig {
   appId?: string;
 }
 
-const localConfigModules = import.meta.glob('../../firebase-applet-config.json', {
-  eager: true,
-}) as Record<string, { default?: FirebaseClientConfig }>;
-
 function resolveFirebaseConfig(): FirebaseClientConfig | null {
-  const envConfig: FirebaseClientConfig = {
-    apiKey: import.meta.env.VITE_FIREBASE_API_KEY?.trim(),
-    authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN?.trim(),
-    projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID?.trim(),
-    storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET?.trim(),
-    messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim(),
-    appId: import.meta.env.VITE_FIREBASE_APP_ID?.trim(),
-  };
-
-  if (envConfig.apiKey && envConfig.projectId) {
-    return envConfig;
-  }
-
-  const localModule = Object.values(localConfigModules)[0];
-  const localConfig = localModule?.default;
+  const localConfig = firebaseAppletConfig as FirebaseClientConfig | undefined;
   if (localConfig?.apiKey && localConfig?.projectId) {
     return localConfig;
   }
@@ -135,7 +118,7 @@ export const signInWithGoogle = async (): Promise<{
   const ctx = await getFirebaseContext();
   if (!ctx) {
     throw new Error(
-      'Configura las variables de entorno VITE_FIREBASE_* (en Ajustes → Secrets o .env.local) para habilitar el inicio de sesión con Google.'
+      'No se pudo inicializar el inicio de sesión con Google en este momento. Recarga la página e inténtalo de nuevo.'
     );
   }
   try {

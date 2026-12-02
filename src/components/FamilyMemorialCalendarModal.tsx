@@ -52,7 +52,7 @@ import {
   loadFamilyMemorials,
   saveFamilyMemorials,
   calculateNextYahrzeit,
-  calculateYahrzeitForSpecificYear,
+  calculateYahrzeitsForSpecificYear,
   getRelationshipLabel,
   getRelationshipHebrewLabel,
   exportToICS,
@@ -85,8 +85,41 @@ interface FamilyMemorialCalendarModalProps {
   onClose: () => void;
   googleUser: FirebaseUser | null;
   googleToken: string | null;
+  onGoogleUserChange?: (u: FirebaseUser | null, token: string | null) => void;
+  onRelativesChange?: () => void;
   onOpenWorkspace: () => void;
   onSelectKaddishPrayer?: (type: 'yatom' | 'derabanan') => void;
+}
+
+const FAMILY_FORM_DRAFT_KEY = 'kaddish_family_calendar_draft_v1';
+
+interface FamilyFormDraft {
+  activeTab: 'upcoming_30' | 'mini_calendar' | 'all_relatives' | 'notifications';
+  isFormOpen: boolean;
+  editingId: string | null;
+  formName: string;
+  formHebrewName: string;
+  formRelationship: RelativeRelationship;
+  formInputType: 'gregorian' | 'hebrew';
+  formGregorianDate: string;
+  formAfterSunset: boolean;
+  formHebrewDay: number;
+  formHebrewDayText: string;
+  formHebrewMonth: string;
+  formHebrewYear: number;
+  formHebrewYearText: string;
+  formNotes: string;
+}
+
+function loadFamilyFormDraft(): Partial<FamilyFormDraft> {
+  try {
+    const raw = sessionStorage.getItem(FAMILY_FORM_DRAFT_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
 }
 
 export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalProps> = ({
@@ -94,16 +127,26 @@ export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalPr
   onClose,
   googleUser,
   googleToken,
+  onGoogleUserChange,
+  onRelativesChange,
   onOpenWorkspace,
   onSelectKaddishPrayer,
 }) => {
+  const initialDraft = useMemo(() => loadFamilyFormDraft(), []);
+
   // Memorial List State
   const [relatives, setRelatives] = useState<FamilyMemorialItem[]>(() => loadFamilyMemorials());
 
   // Navigation tabs
   const [activeTab, setActiveTab] = useState<
     'upcoming_30' | 'mini_calendar' | 'all_relatives' | 'notifications'
-  >('upcoming_30');
+  >(() =>
+    initialDraft.activeTab === 'mini_calendar' ||
+    initialDraft.activeTab === 'all_relatives' ||
+    initialDraft.activeTab === 'notifications'
+      ? initialDraft.activeTab
+      : 'upcoming_30'
+  );
 
   // Filter in list tab
   const [selectedGroupFilter, setSelectedGroupFilter] = useState<string>('Todos');
@@ -123,9 +166,9 @@ export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalPr
   const [currentCalendarDate, setCurrentCalendarDate] = useState(() => new Date());
   const [selectedCalendarDay, setSelectedCalendarDay] = useState<Date | null>(null);
 
-  // Add / Edit Form State
-  const [isFormOpen, setIsFormOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  // Add / Edit Form State (restored from sessionStorage so reloads or keyboard/date-picker switches never wipe inputs)
+  const [isFormOpen, setIsFormOpen] = useState<boolean>(() => Boolean(initialDraft.isFormOpen));
+  const [editingId, setEditingId] = useState<string | null>(() => initialDraft.editingId || null);
 
   // Delete Confirmation Modal State
   const [deleteConfirmTarget, setDeleteConfirmTarget] = useState<{ id: string; name: string } | null>(
@@ -133,18 +176,76 @@ export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalPr
   );
 
   // Form Fields
-  const [formName, setFormName] = useState('');
-  const [formHebrewName, setFormHebrewName] = useState('');
-  const [formRelationship, setFormRelationship] = useState<RelativeRelationship>('father');
-  const [formInputType, setFormInputType] = useState<'gregorian' | 'hebrew'>('gregorian');
-  const [formGregorianDate, setFormGregorianDate] = useState(() => toSafeISODateString(new Date()));
-  const [formAfterSunset, setFormAfterSunset] = useState(false);
-  const [formHebrewDay, setFormHebrewDay] = useState(15);
-  const [formHebrewDayText, setFormHebrewDayText] = useState('15');
-  const [formHebrewMonth, setFormHebrewMonth] = useState('Tishrei');
-  const [formHebrewYear, setFormHebrewYear] = useState(5780);
-  const [formHebrewYearText, setFormHebrewYearText] = useState('5780');
-  const [formNotes, setFormNotes] = useState('');
+  const [formName, setFormName] = useState<string>(() => initialDraft.formName || '');
+  const [formHebrewName, setFormHebrewName] = useState<string>(() => initialDraft.formHebrewName || '');
+  const [formRelationship, setFormRelationship] = useState<RelativeRelationship>(
+    () => initialDraft.formRelationship || 'father'
+  );
+  const [formInputType, setFormInputType] = useState<'gregorian' | 'hebrew'>(() =>
+    initialDraft.formInputType === 'hebrew' ? 'hebrew' : 'gregorian'
+  );
+  const [formGregorianDate, setFormGregorianDate] = useState<string>(
+    () => initialDraft.formGregorianDate || toSafeISODateString(new Date())
+  );
+  const [formAfterSunset, setFormAfterSunset] = useState<boolean>(() => Boolean(initialDraft.formAfterSunset));
+  const [formHebrewDay, setFormHebrewDay] = useState<number>(() =>
+    typeof initialDraft.formHebrewDay === 'number' ? initialDraft.formHebrewDay : 15
+  );
+  const [formHebrewDayText, setFormHebrewDayText] = useState<string>(
+    () => initialDraft.formHebrewDayText || String(typeof initialDraft.formHebrewDay === 'number' ? initialDraft.formHebrewDay : 15)
+  );
+  const [formHebrewMonth, setFormHebrewMonth] = useState<string>(
+    () => initialDraft.formHebrewMonth || 'Tishrei'
+  );
+  const [formHebrewYear, setFormHebrewYear] = useState<number>(() =>
+    typeof initialDraft.formHebrewYear === 'number' ? initialDraft.formHebrewYear : 5780
+  );
+  const [formHebrewYearText, setFormHebrewYearText] = useState<string>(
+    () => initialDraft.formHebrewYearText || String(typeof initialDraft.formHebrewYear === 'number' ? initialDraft.formHebrewYear : 5780)
+  );
+  const [formNotes, setFormNotes] = useState<string>(() => initialDraft.formNotes || '');
+
+  // Persist active tab & form draft continuously so mobile refreshes never lose typed fields
+  useEffect(() => {
+    try {
+      const draft: FamilyFormDraft = {
+        activeTab,
+        isFormOpen,
+        editingId,
+        formName,
+        formHebrewName,
+        formRelationship,
+        formInputType,
+        formGregorianDate,
+        formAfterSunset,
+        formHebrewDay,
+        formHebrewDayText,
+        formHebrewMonth,
+        formHebrewYear,
+        formHebrewYearText,
+        formNotes,
+      };
+      sessionStorage.setItem(FAMILY_FORM_DRAFT_KEY, JSON.stringify(draft));
+    } catch {
+      // ignore storage restrictions
+    }
+  }, [
+    activeTab,
+    isFormOpen,
+    editingId,
+    formName,
+    formHebrewName,
+    formRelationship,
+    formInputType,
+    formGregorianDate,
+    formAfterSunset,
+    formHebrewDay,
+    formHebrewDayText,
+    formHebrewMonth,
+    formHebrewYear,
+    formHebrewYearText,
+    formNotes,
+  ]);
 
   // Export Menu Open State
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
@@ -199,9 +300,13 @@ export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalPr
   );
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Save changes to storage whenever relatives change
+  const onRelativesChangeRef = useRef(onRelativesChange);
+  onRelativesChangeRef.current = onRelativesChange;
+
+  // Save changes to storage whenever relatives change and keep parent counters synchronized
   useEffect(() => {
     saveFamilyMemorials(relatives);
+    onRelativesChangeRef.current?.();
   }, [relatives]);
 
   // Compute all upcoming yahrzeits sorted by proximity
@@ -212,10 +317,16 @@ export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalPr
       .sort((a, b) => a.daysRemaining - b.daysRemaining);
   }, [relatives]);
 
-  // Yahrzeits calculated specifically for the calendar year being viewed (e.g. 2025, 2026, 2027...)
+  const calculationById = useMemo(() => {
+    const map = new Map<string, UpcomingYahrzeitCalculation>();
+    allCalculations.forEach((c) => map.set(c.relative.id, c));
+    return map;
+  }, [allCalculations]);
+
+  // Yahrzeits calculated specifically for the calendar year being viewed (includes both occurrences if a Hebrew date falls in Jan and Dec)
   const viewedYearCalculations = useMemo(() => {
     const targetYear = currentCalendarDate.getFullYear();
-    return relatives.map((rel) => calculateYahrzeitForSpecificYear(rel, targetYear));
+    return relatives.flatMap((rel) => calculateYahrzeitsForSpecificYear(rel, targetYear));
   }, [relatives, currentCalendarDate]);
 
   // Upcoming within next 30 days
@@ -440,13 +551,25 @@ export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalPr
     };
 
     if (editingId) {
-      setRelatives((prev) => prev.map((r) => (r.id === editingId ? newItem : r)));
+      setRelatives((prev) => {
+        const updated = prev.map((r) => (r.id === editingId ? newItem : r));
+        saveFamilyMemorials(updated);
+        return updated;
+      });
       setStatusMessage({ type: 'success', text: `Datos de ${newItem.name} actualizados.` });
     } else {
-      setRelatives((prev) => [newItem, ...prev]);
+      setRelatives((prev) => {
+        const updated = [newItem, ...prev];
+        saveFamilyMemorials(updated);
+        return updated;
+      });
       setStatusMessage({ type: 'success', text: `${newItem.name} agregado a tu calendario.` });
     }
 
+    setEditingId(null);
+    setFormName('');
+    setFormHebrewName('');
+    setFormNotes('');
     setIsFormOpen(false);
   };
 
@@ -473,6 +596,7 @@ export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalPr
       if (!googleUser || !googleToken) {
         const authRes = await signInWithGoogle();
         if (!authRes) return;
+        onGoogleUserChange?.(authRes.user, authRes.accessToken);
       }
 
       const dateStr = toSafeISODateString(calc.nextDayDate);
@@ -514,7 +638,7 @@ export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalPr
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="p-4 sm:p-5 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between bg-amber-500/10 dark:bg-amber-950/20">
+        <div className="p-4 sm:p-5 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between bg-amber-500/10 dark:bg-amber-950/20 shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="p-2 rounded-xl bg-amber-500/20 text-amber-800 dark:text-amber-300">
               <CalendarCheck className="w-5 h-5" />
@@ -626,6 +750,7 @@ export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalPr
               <span className="hidden sm:inline">Agregar Familiar</span>
             </button>
             <button
+              type="button"
               onClick={onClose}
               className="p-1.5 rounded-lg text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 hover:bg-stone-200/50 dark:hover:bg-stone-800 transition-colors"
             >
@@ -634,38 +759,22 @@ export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalPr
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="flex border-b border-stone-200 dark:border-stone-800 bg-stone-100/60 dark:bg-stone-900/60 px-4 pt-2 gap-1 overflow-x-auto">
+        {/* Navigation Tabs — Always visible 2x2 on mobile, 4 columns on desktop */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 border-b border-stone-200 dark:border-stone-800 bg-stone-100/70 dark:bg-stone-900/70 px-3 sm:px-4 py-2 shrink-0">
           <button
             type="button"
             onClick={() => {
               setActiveTab('upcoming_30');
               setIsFormOpen(false);
             }}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-t-lg text-xs font-bold whitespace-nowrap transition-colors ${
+            className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-bold transition-colors ${
               activeTab === 'upcoming_30'
-                ? 'bg-white dark:bg-stone-900 text-amber-800 dark:text-amber-300 border-t border-x border-stone-200 dark:border-stone-800 shadow-2xs'
-                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                ? 'bg-white dark:bg-stone-800 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700/70 shadow-2xs'
+                : 'text-stone-600 dark:text-stone-400 hover:bg-white/60 dark:hover:bg-stone-800/60 hover:text-stone-900 dark:hover:text-stone-200 border border-transparent'
             }`}
           >
-            <Flame className="w-3.5 h-3.5 text-amber-600" />
-            <span>Próximos 30 Días ({next30DaysCalculations.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('mini_calendar');
-              setIsFormOpen(false);
-            }}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-t-lg text-xs font-bold whitespace-nowrap transition-colors ${
-              activeTab === 'mini_calendar'
-                ? 'bg-white dark:bg-stone-900 text-amber-800 dark:text-amber-300 border-t border-x border-stone-200 dark:border-stone-800 shadow-2xs'
-                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
-            }`}
-          >
-            <CalendarDays className="w-3.5 h-3.5 text-amber-600" />
-            <span>Mini Calendario Mensual</span>
+            <Flame className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <span className="truncate">Próximos 30 días ({next30DaysCalculations.length})</span>
           </button>
 
           <button
@@ -674,14 +783,30 @@ export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalPr
               setActiveTab('all_relatives');
               setIsFormOpen(false);
             }}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-t-lg text-xs font-bold whitespace-nowrap transition-colors ${
+            className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-bold transition-colors ${
               activeTab === 'all_relatives'
-                ? 'bg-white dark:bg-stone-900 text-amber-800 dark:text-amber-300 border-t border-x border-stone-200 dark:border-stone-800 shadow-2xs'
-                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                ? 'bg-white dark:bg-stone-800 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700/70 shadow-2xs'
+                : 'text-stone-600 dark:text-stone-400 hover:bg-white/60 dark:hover:bg-stone-800/60 hover:text-stone-900 dark:hover:text-stone-200 border border-transparent'
             }`}
           >
-            <Users className="w-3.5 h-3.5 text-amber-600" />
-            <span>Todos los Familiares ({relatives.length})</span>
+            <Users className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <span className="truncate">Todos del año ({relatives.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('mini_calendar');
+              setIsFormOpen(false);
+            }}
+            className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-bold transition-colors ${
+              activeTab === 'mini_calendar'
+                ? 'bg-white dark:bg-stone-800 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700/70 shadow-2xs'
+                : 'text-stone-600 dark:text-stone-400 hover:bg-white/60 dark:hover:bg-stone-800/60 hover:text-stone-900 dark:hover:text-stone-200 border border-transparent'
+            }`}
+          >
+            <CalendarDays className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <span className="truncate">Calendario mensual</span>
           </button>
 
           <button
@@ -690,16 +815,16 @@ export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalPr
               setActiveTab('notifications');
               setIsFormOpen(false);
             }}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-t-lg text-xs font-bold whitespace-nowrap transition-colors ${
+            className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-bold transition-colors ${
               activeTab === 'notifications'
-                ? 'bg-white dark:bg-stone-900 text-amber-800 dark:text-amber-300 border-t border-x border-stone-200 dark:border-stone-800 shadow-2xs'
-                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                ? 'bg-white dark:bg-stone-800 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700/70 shadow-2xs'
+                : 'text-stone-600 dark:text-stone-400 hover:bg-white/60 dark:hover:bg-stone-800/60 hover:text-stone-900 dark:hover:text-stone-200 border border-transparent'
             }`}
           >
-            <Bell className="w-3.5 h-3.5 text-amber-600" />
-            <span>Notificaciones y Correo</span>
+            <Bell className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <span className="truncate">Alertas y correo</span>
             {activeAlerts.length > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full text-[9px] font-extrabold bg-rose-600 text-white shadow-2xs animate-pulse">
+              <span className="px-1.5 py-0.2 rounded-full text-[9px] font-extrabold bg-rose-600 text-white shadow-2xs shrink-0">
                 {activeAlerts.length}
               </span>
             )}
@@ -719,6 +844,7 @@ export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalPr
             >
               <span>{statusMessage.text}</span>
               <button
+                type="button"
                 onClick={() => setStatusMessage(null)}
                 className="text-stone-400 hover:text-stone-600"
               >
@@ -731,6 +857,11 @@ export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalPr
           {isFormOpen && (
             <form
               onSubmit={handleSaveForm}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.target as HTMLElement)?.tagName === 'INPUT') {
+                  e.preventDefault();
+                }
+              }}
               className="p-4 sm:p-5 rounded-2xl bg-stone-50 dark:bg-stone-800/60 border-2 border-amber-400 dark:border-amber-700/80 shadow-md space-y-4 animate-in slide-in-from-top-3 duration-200"
             >
               <div className="flex items-center justify-between border-b border-stone-200 dark:border-stone-700 pb-2.5">
@@ -1013,27 +1144,68 @@ export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalPr
                     No hay aniversarios de familiares en los próximos 30 días
                   </h4>
                   <p className="text-stone-500 text-xs max-w-md mx-auto">
-                    Tus familiares registrados se encuentran protegidos. Puedes revisar la pestaña «Mini Calendario» o agregar nuevos parientes (padres, abuelos, tíos, etc.).
+                    {relatives.length > 0
+                      ? `Tienes ${relatives.length} ${relatives.length === 1 ? 'familiar registrado' : 'familiares registrados'} para el resto del año.`
+                      : 'Agrega a tus seres queridos (padres, abuelos, tíos, etc.) para recibir recordatorios automáticos.'}
                   </p>
-                  <button
-                    type="button"
-                    onClick={handleOpenAddForm}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 text-white font-bold text-xs shadow-2xs"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>Agregar Familiar</span>
-                  </button>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {relatives.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('all_relatives')}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-amber-400 dark:border-amber-700 bg-white dark:bg-stone-800 text-amber-900 dark:text-amber-200 font-bold text-xs shadow-2xs hover:bg-amber-50 dark:hover:bg-stone-700"
+                      >
+                        <Users className="w-4 h-4 text-amber-600" />
+                        <span>Ver todos los familiares del año ({relatives.length})</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleOpenAddForm}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 text-white font-bold text-xs shadow-2xs"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Agregar Familiar</span>
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {next30DaysCalculations.map((calc) => {
+                  {/* Compact overview so all upcoming relatives and the full-year link are visible immediately */}
+                  <div className="p-3 rounded-xl bg-stone-100/80 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-700 dark:text-stone-300">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="font-bold text-stone-900 dark:text-stone-100">
+                        {next30DaysCalculations.length}{' '}
+                        {next30DaysCalculations.length === 1 ? 'familiar' : 'familiares'} en los próximos 30 días:
+                      </span>
+                      {next30DaysCalculations.map((c, idx) => (
+                        <span
+                          key={`summary-${c.relative.id}-${idx}`}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/30 font-semibold text-amber-950 dark:text-amber-200"
+                        >
+                          {c.relative.name} ({c.isToday ? 'Hoy' : c.isTomorrow ? 'Mañana' : `en ${c.daysRemaining}d`})
+                        </span>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('all_relatives')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-700 text-amber-900 dark:text-amber-300 font-bold text-[11px] hover:bg-amber-50 dark:hover:bg-stone-800 transition-colors shrink-0"
+                    >
+                      <Users className="w-3.5 h-3.5 text-amber-600" />
+                      <span>Ver todos del año ({relatives.length})</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                  {next30DaysCalculations.map((calc, idx) => {
                     const relLabel = getRelationshipLabel(calc.relative.relationship);
                     const relHeb = getRelationshipHebrewLabel(calc.relative.relationship);
 
                     return (
                       <div
-                        key={calc.relative.id}
-                        className={`p-4 rounded-2xl border transition-all ${
+                        key={`${calc.relative.id}-${idx}`}
+                        className={`p-3.5 rounded-2xl border transition-all ${
                           calc.isToday
                             ? 'bg-amber-500/15 border-amber-600 shadow-md ring-1 ring-amber-500/50'
                             : calc.isTomorrow
@@ -1179,6 +1351,7 @@ export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalPr
                       </div>
                     );
                   })}
+                  </div>
                 </div>
               )}
             </div>
@@ -1214,6 +1387,38 @@ export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalPr
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
+
+              {/* Quick jump to any upcoming 30-day Yahrzeit (especially helpful when crossing month boundaries) */}
+              {next30DaysCalculations.length > 0 && (
+                <div className="px-3 py-2 rounded-xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200 dark:border-stone-700/60 flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="font-bold text-stone-700 dark:text-stone-300 mr-1">
+                    Próximos 30 días ({next30DaysCalculations.length}):
+                  </span>
+                  {next30DaysCalculations.map((c, idx) => {
+                    const isSameMonth =
+                      c.nextDayDate.getFullYear() === year && c.nextDayDate.getMonth() === month;
+                    return (
+                      <button
+                        key={`jump-${c.relative.id}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          setCurrentCalendarDate(
+                            new Date(c.nextDayDate.getFullYear(), c.nextDayDate.getMonth(), 1)
+                          );
+                          setSelectedCalendarDay(c.nextDayDate);
+                        }}
+                        className={`px-2 py-0.5 rounded-lg border font-semibold transition-colors ${
+                          isSameMonth
+                            ? 'bg-amber-100/80 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200'
+                            : 'bg-white dark:bg-stone-900 border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:border-amber-400'
+                        }`}
+                      >
+                        🕯️ {c.relative.name} · {c.nextDayDate.getDate()} {monthNames[c.nextDayDate.getMonth()].slice(0, 3)}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* Calendar Grid */}
               <div className="border border-stone-200 dark:border-stone-800 rounded-2xl overflow-hidden bg-white dark:bg-stone-900 shadow-xs">
@@ -1330,6 +1535,7 @@ export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalPr
                       <span>Aniversarios para el {formatSpanishDate(selectedCalendarDay)}</span>
                     </h4>
                     <button
+                      type="button"
                       onClick={() => setSelectedCalendarDay(null)}
                       className="p-1 text-stone-400 hover:text-stone-600"
                     >
@@ -1390,11 +1596,31 @@ export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalPr
             </div>
           )}
 
-          {/* TAB 3: TODOS LOS FAMILIARES */}
+          {/* TAB 3: TODOS LOS FAMILIARES DEL AÑO */}
           {activeTab === 'all_relatives' && !isFormOpen && (
             <div className="space-y-4">
+              {/* Annual Header Summary */}
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-bold text-sm text-stone-900 dark:text-stone-100">
+                    Todos los familiares del año ({relatives.length})
+                  </h3>
+                  <p className="text-[11px] text-stone-600 dark:text-stone-400">
+                    Ordenados por próximo aniversario (Yurzaid). Los que aparecen resaltados en ámbar son los que cuentan en los próximos 30 días.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleOpenAddForm}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-2xs transition-colors shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Agregar Familiar</span>
+                </button>
+              </div>
+
               {/* Filter by Kinship Group */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {['Todos', 'Padres', 'Abuelos', 'Hermanos', 'Hijos', 'Tíos', 'Cónyuge', 'Otros'].map(
                   (grp) => (
                     <button
@@ -1404,7 +1630,7 @@ export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalPr
                       className={`px-3 py-1.5 rounded-xl font-bold text-xs whitespace-nowrap transition-all ${
                         selectedGroupFilter === grp
                           ? 'bg-amber-600 text-white shadow-2xs'
-                          : 'bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-200'
+                          : 'bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700'
                       }`}
                     >
                       {grp}
@@ -1413,95 +1639,151 @@ export const FamilyMemorialCalendarModal: React.FC<FamilyMemorialCalendarModalPr
                 )}
               </div>
 
-              {/* Relatives List */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {relatives
-                  .filter((r) => {
-                    if (selectedGroupFilter === 'Todos') return true;
-                    const cat = RELATIVE_CATEGORIES.find((c) => c.id === r.relationship);
-                    return cat?.group === selectedGroupFilter;
-                  })
-                  .map((item) => {
-                    const calc = calculateNextYahrzeit(item, new Date());
-                    const relLabel = getRelationshipLabel(item.relationship);
-                    const relHeb = getRelationshipHebrewLabel(item.relationship);
+              {/* Relatives List — Chronologically sorted across the full year */}
+              {(() => {
+                const filteredCalcs = allCalculations.filter((calc) => {
+                  if (selectedGroupFilter === 'Todos') return true;
+                  const cat = RELATIVE_CATEGORIES.find((c) => c.id === calc.relative.relationship);
+                  return cat?.group === selectedGroupFilter;
+                });
 
-                    return (
-                      <div
-                        key={item.id}
-                        className="p-3.5 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 shadow-xs space-y-2 hover:border-amber-300 transition-colors"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="font-bold text-sm text-stone-900 dark:text-stone-100">
-                              {item.name}
-                            </div>
-                            {item.hebrewName && (
-                              <div className="font-serif text-amber-800 dark:text-amber-300 text-xs" dir="rtl">
-                                {item.hebrewName}
-                              </div>
-                            )}
-                            <div className="text-[11px] font-semibold text-stone-500 flex items-center gap-1 mt-0.5">
-                              <span className="text-amber-900 dark:text-amber-200">{relLabel}</span>
-                              {relHeb && <span>({relHeb})</span>}
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditForm(item)}
-                              className="p-1.5 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200"
-                              title="Editar"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteRelative(item.id, item.name)}
-                              className="p-1.5 text-rose-400 hover:text-rose-600"
-                              title="Eliminar"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Date details */}
-                        <div className="p-2.5 rounded-xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200/60 dark:border-stone-700/40 text-[11px] space-y-1">
-                          <div>
-                            <span className="font-semibold text-stone-600 dark:text-stone-400">
-                              Fecha hebrea:
-                            </span>{' '}
-                            <strong className="text-stone-900 dark:text-stone-100">
-                              {calc.hebrewDateString}
-                            </strong>
-                          </div>
-                          <div>
-                            <span className="font-semibold text-stone-600 dark:text-stone-400">
-                              Próximo Yurzaid:
-                            </span>{' '}
-                            <strong>{calc.nextDayFormatted}</strong>{' '}
-                            <span className="text-amber-700 dark:text-amber-300">
-                              ({calc.daysRemaining === 0 ? '¡Hoy!' : `en ${calc.daysRemaining} días`})
-                            </span>
-                          </div>
-                        </div>
-
-                        {item.notes && (
-                          <div className="text-[11px] text-stone-600 dark:text-stone-400 italic truncate">
-                            Nota: {item.notes}
-                          </div>
+                if (filteredCalcs.length === 0) {
+                  return (
+                    <div className="text-center py-8 px-4 rounded-2xl border border-dashed border-stone-300 dark:border-stone-700 bg-stone-50/50 dark:bg-stone-800/20 space-y-2.5">
+                      <p className="font-bold text-stone-800 dark:text-stone-200 text-sm">
+                        {relatives.length === 0
+                          ? 'Aún no tienes familiares registrados'
+                          : `No hay familiares en la categoría «${selectedGroupFilter}»`}
+                      </p>
+                      <div className="flex items-center justify-center gap-2">
+                        {selectedGroupFilter !== 'Todos' && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedGroupFilter('Todos')}
+                            className="px-3.5 py-1.5 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-200 font-bold text-xs"
+                          >
+                            Mostrar todos ({relatives.length})
+                          </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={handleOpenAddForm}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-600 text-white font-bold text-xs"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Agregar Familiar</span>
+                        </button>
                       </div>
-                    );
-                  })}
-              </div>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {filteredCalcs.map((calc) => {
+                      const item = calc.relative;
+                      const relLabel = getRelationshipLabel(item.relationship);
+                      const relHeb = getRelationshipHebrewLabel(item.relationship);
+
+                      return (
+                        <div
+                          key={item.id}
+                          className={`p-3.5 rounded-2xl border shadow-xs space-y-2 transition-colors ${
+                            calc.isWithin30Days
+                              ? 'border-amber-400 dark:border-amber-700/80 bg-amber-50/50 dark:bg-amber-950/20'
+                              : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 hover:border-amber-300'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="font-bold text-sm text-stone-900 dark:text-stone-100 flex flex-wrap items-center gap-1.5">
+                                <span>{item.name}</span>
+                                {calc.isWithin30Days && (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-600 text-white">
+                                    {calc.isToday
+                                      ? '¡Hoy!'
+                                      : calc.isTomorrow
+                                      ? '¡Mañana!'
+                                      : `Próximos 30d · en ${calc.daysRemaining}d`}
+                                  </span>
+                                )}
+                              </div>
+                              {item.hebrewName && (
+                                <div className="font-serif text-amber-800 dark:text-amber-300 text-xs" dir="rtl">
+                                  {item.hebrewName}
+                                </div>
+                              )}
+                              <div className="text-[11px] font-semibold text-stone-500 flex items-center gap-1 mt-0.5">
+                                <span className="text-amber-900 dark:text-amber-200">{relLabel}</span>
+                                {relHeb && <span>({relHeb})</span>}
+                                <span>•</span>
+                                <span>{calc.calculatedYearCount}º Aniversario</span>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditForm(item)}
+                                className="p-1.5 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200"
+                                title="Editar"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteRelative(item.id, item.name)}
+                                className="p-1.5 text-rose-400 hover:text-rose-600"
+                                title="Eliminar"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Date details */}
+                          <div className="p-2.5 rounded-xl bg-white/80 dark:bg-stone-800/60 border border-stone-200/70 dark:border-stone-700/50 text-[11px] space-y-1">
+                            <div>
+                              <span className="font-semibold text-stone-600 dark:text-stone-400">
+                                Fecha hebrea:
+                              </span>{' '}
+                              <strong className="text-stone-900 dark:text-stone-100">
+                                {calc.hebrewDateString}
+                              </strong>
+                            </div>
+                            <div>
+                              <span className="font-semibold text-stone-600 dark:text-stone-400">
+                                Próximo Yurzaid:
+                              </span>{' '}
+                              <strong>{calc.nextDayFormatted}</strong>{' '}
+                              <span className="text-amber-700 dark:text-amber-300 font-semibold">
+                                (
+                                {calc.daysRemaining === 0
+                                  ? '¡Hoy!'
+                                  : calc.daysRemaining === 1
+                                  ? '¡Mañana!'
+                                  : `en ${calc.daysRemaining} días`}
+                                )
+                              </span>
+                            </div>
+                          </div>
+
+                          {item.notes && (
+                            <div className="text-[11px] text-stone-600 dark:text-stone-400 italic truncate">
+                              Nota: {item.notes}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
             </div>
           )}
 
           {/* TAB 4: NOTIFICACIONES Y ALERTAS POR CORREO Y TELÉFONO */}
-          {activeTab === 'notifications' && (
+          {activeTab === 'notifications' && !isFormOpen && (
             <div className="space-y-5 animate-in fade-in duration-200">
               {/* Informative Header Banner */}
               <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/15 via-amber-500/10 to-amber-500/5 dark:from-amber-950/40 dark:via-amber-950/20 border border-amber-300 dark:border-amber-700/60 space-y-2">

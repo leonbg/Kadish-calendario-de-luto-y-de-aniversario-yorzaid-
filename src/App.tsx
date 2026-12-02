@@ -211,11 +211,17 @@ export default function App() {
   const [showInstructions, setShowInstructions] = useState<boolean>(false);
   const [isZenMode, setIsZenMode] = useState<boolean>(false);
 
-  // Modals (Calculator & Family Calendar persisted in sessionStorage so native date pickers or reloads never close them)
+  // Modals (Workspace, Calculator & Family Calendar persisted in sessionStorage so native date pickers, OAuth popups, or reloads never close them)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isHalakhaOpen, setIsHalakhaOpen] = useState(false);
   const [isPronunciationOpen, setIsPronunciationOpen] = useState(false);
-  const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false);
+  const [isWorkspaceOpen, setIsWorkspaceOpen] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('kaddish_workspace_open') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [isCalculatorOpen, setIsCalculatorOpen] = useState<boolean>(() => {
     try {
       return sessionStorage.getItem('kaddish_calculator_open') === 'true';
@@ -233,6 +239,14 @@ export default function App() {
   });
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [isDerabananFirstTimeOpen, setIsDerabananFirstTimeOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('kaddish_workspace_open', String(isWorkspaceOpen));
+    } catch {
+      // ignore
+    }
+  }, [isWorkspaceOpen]);
 
   useEffect(() => {
     try {
@@ -650,6 +664,9 @@ export default function App() {
   const handleOpenCalculator = useCallback(() => setIsCalculatorOpen(true), []);
   const handleOpenApkGuide = useCallback(() => setIsApkGuideOpen(true), []);
   const handleOpenFamilyCalendar = useCallback(() => setIsFamilyCalendarOpen(true), []);
+  const handleRelativesChange = useCallback(() => {
+    refreshUpcomingAnniversaries(false);
+  }, [refreshUpcomingAnniversaries]);
   const handleOpenPrintModal = useCallback(() => setIsPrintModalOpen(true), []);
   const handleToggleZenMode = useCallback(() => setIsZenMode((z) => !z), []);
 
@@ -695,6 +712,9 @@ export default function App() {
     } catch {
       // ignore
     }
+    window.setTimeout(() => {
+      refreshUpcomingAnniversaries(false);
+    }, 50);
   };
 
   const themeClass =
@@ -744,20 +764,39 @@ export default function App() {
         />
       )}
 
-      {/* Urgent Yahrzeit Alert Banner for Next 7 Days */}
-      {!isZenMode && urgentAnniversaries.length > 0 && (
+      {/* Upcoming Yahrzeit Alert Banner (Next 30 Days — always synchronized with navbar badge) */}
+      {!isZenMode && upcomingAnniversaries.length > 0 && (
         <div className="max-w-5xl mx-auto w-full px-2.5 sm:px-5 pt-1.5">
-          <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2">
+          <div
+            className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs ${
+              urgentAnniversaries.length > 0
+                ? 'bg-amber-500/15 border-amber-500/35'
+                : 'bg-amber-50/90 dark:bg-amber-950/30 border-amber-300/60 dark:border-amber-800/60'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
               <span className="p-1 rounded-lg bg-amber-600 text-white shrink-0">
                 <Flame className="w-3.5 h-3.5 fill-current" />
               </span>
-              <span className="font-bold text-amber-950 dark:text-amber-200 tabular-nums">
-                {urgentAnniversaries[0].daysRemaining === 0
-                  ? `¡Hoy es el Yurzaid de ${urgentAnniversaries[0].relative.name}!`
-                  : urgentAnniversaries[0].daysRemaining === 1
-                  ? `¡Mañana es el Yurzaid de ${urgentAnniversaries[0].relative.name}!`
-                  : `Yurzaid próximo: ${urgentAnniversaries[0].relative.name} (en ${urgentAnniversaries[0].daysRemaining} días)`}
+              <span className="font-bold text-amber-950 dark:text-amber-200 tabular-nums leading-snug">
+                {upcomingAnniversaries.length === 1
+                  ? upcomingAnniversaries[0].daysRemaining === 0
+                    ? `¡Hoy es el Yurzaid de ${upcomingAnniversaries[0].relative.name}!`
+                    : upcomingAnniversaries[0].daysRemaining === 1
+                    ? `¡Mañana es el Yurzaid de ${upcomingAnniversaries[0].relative.name}!`
+                    : `Yurzaid en los próximos 30 días: ${upcomingAnniversaries[0].relative.name} (en ${upcomingAnniversaries[0].daysRemaining} días)`
+                  : `Yurzaids en los próximos 30 días (${upcomingAnniversaries.length}): ${upcomingAnniversaries
+                      .map(
+                        (u) =>
+                          `${u.relative.name} (${
+                            u.daysRemaining === 0
+                              ? 'hoy'
+                              : u.daysRemaining === 1
+                              ? 'mañana'
+                              : `en ${u.daysRemaining}d`
+                          })`
+                      )
+                      .join(' · ')}`}
               </span>
             </div>
 
@@ -945,9 +984,9 @@ export default function App() {
         )}
       </main>
 
-      <Suspense fallback={null}>
-        {/* 3. Floating Audio Player Bar */}
-        {showPlayerBar && (
+      {/* 3. Floating Audio Player Bar */}
+      {showPlayerBar && (
+        <Suspense fallback={null}>
           <AudioPlayerBar
             isOpen={showPlayerBar}
             isPlaying={isPlayingAudio}
@@ -972,24 +1011,32 @@ export default function App() {
             onVolumeChange={handleAudioVolumeChange}
             onToggleAutoScroll={() => setAutoScroll(!autoScroll)}
           />
-        )}
+        </Suspense>
+      )}
 
-        {/* 4. Calculadora de Kadish y Yurzaid Modal */}
-        {isCalculatorOpen && (
+      {/* 4. Calculadora de Kadish y Yurzaid Modal */}
+      {isCalculatorOpen && (
+        <Suspense fallback={null}>
           <KaddishCalculatorModal
             isOpen={isCalculatorOpen}
             onClose={() => setIsCalculatorOpen(false)}
             onSaveHazkara={handleSaveCalculatedHazkara}
             googleUser={googleUser}
             googleToken={googleToken}
+            onGoogleUserChange={(u, t) => {
+              setGoogleUser(u);
+              setGoogleToken(t);
+            }}
             onOpenWorkspace={() => {
               setIsWorkspaceOpen(true);
             }}
           />
-        )}
+        </Suspense>
+      )}
 
-        {/* 5. Google Workspace Modal (Drive, Docs & Calendar) */}
-        {isWorkspaceOpen && (
+      {/* 5. Google Workspace Modal (Drive, Docs & Calendar) */}
+      {isWorkspaceOpen && (
+        <Suspense fallback={null}>
           <WorkspaceModal
             isOpen={isWorkspaceOpen}
             onClose={() => setIsWorkspaceOpen(false)}
@@ -1002,10 +1049,12 @@ export default function App() {
               setGoogleToken(t);
             }}
           />
-        )}
+        </Suspense>
+      )}
 
-        {/* 6. Consolidated Settings & Tools Modal */}
-        {isSettingsOpen && (
+      {/* 6. Consolidated Settings & Tools Modal */}
+      {isSettingsOpen && (
+        <Suspense fallback={null}>
           <SettingsModal
             isOpen={isSettingsOpen}
             onClose={() => setIsSettingsOpen(false)}
@@ -1030,36 +1079,44 @@ export default function App() {
             onAudioVolumeChange={handleAudioVolumeChange}
             onOpenApkGuide={() => setIsApkGuideOpen(true)}
           />
-        )}
+        </Suspense>
+      )}
 
-        {/* 7. Dedicated Halakha & Reverences Guide Modal */}
-        {isHalakhaOpen && (
+      {/* 7. Dedicated Halakha & Reverences Guide Modal */}
+      {isHalakhaOpen && (
+        <Suspense fallback={null}>
           <HalakhaModal
             isOpen={isHalakhaOpen}
             onClose={() => setIsHalakhaOpen(false)}
           />
-        )}
+        </Suspense>
+      )}
 
-        {/* 8. Dedicated Ivrit vs Ivris Pronunciation Guide Modal */}
-        {isPronunciationOpen && (
+      {/* 8. Dedicated Ivrit vs Ivris Pronunciation Guide Modal */}
+      {isPronunciationOpen && (
+        <Suspense fallback={null}>
           <PronunciationModal
             isOpen={isPronunciationOpen}
             onClose={() => setIsPronunciationOpen(false)}
             translitTradition={translitTradition}
             onTranslitTraditionChange={setTranslitTradition}
           />
-        )}
+        </Suspense>
+      )}
 
-        {/* 9. APK Protocols & PWA Diagnostics Modal */}
-        {isApkGuideOpen && (
+      {/* 9. APK Protocols & PWA Diagnostics Modal */}
+      {isApkGuideOpen && (
+        <Suspense fallback={null}>
           <APKProtocolModal
             isOpen={isApkGuideOpen}
             onClose={() => setIsApkGuideOpen(false)}
           />
-        )}
+        </Suspense>
+      )}
 
-        {/* 10. Family Memorials & Mini Calendar Modal */}
-        {isFamilyCalendarOpen && (
+      {/* 10. Family Memorials & Mini Calendar Modal */}
+      {isFamilyCalendarOpen && (
+        <Suspense fallback={null}>
           <FamilyMemorialCalendarModal
             isOpen={isFamilyCalendarOpen}
             onClose={() => {
@@ -1068,6 +1125,11 @@ export default function App() {
             }}
             googleUser={googleUser}
             googleToken={googleToken}
+            onGoogleUserChange={(u, t) => {
+              setGoogleUser(u);
+              setGoogleToken(t);
+            }}
+            onRelativesChange={handleRelativesChange}
             onOpenWorkspace={() => {
               setIsWorkspaceOpen(true);
             }}
@@ -1075,10 +1137,12 @@ export default function App() {
               setCurrentKaddish(type);
             }}
           />
-        )}
+        </Suspense>
+      )}
 
-        {/* 11. Print & Laminate Formats Modal (Wallet Card, Half Letter, Full Letter) */}
-        {isPrintModalOpen && (
+      {/* 11. Print & Laminate Formats Modal (Wallet Card, Half Letter, Full Letter) */}
+      {isPrintModalOpen && (
+        <Suspense fallback={null}>
           <PrintFormatModal
             isOpen={isPrintModalOpen}
             onClose={() => setIsPrintModalOpen(false)}
@@ -1086,10 +1150,12 @@ export default function App() {
             isAseret={isAseretEffective}
             translitTradition={translitTradition}
           />
-        )}
+        </Suspense>
+      )}
 
-        {/* 13. Onboarding Modal First Time Derabanan is Opened */}
-        {isDerabananFirstTimeOpen && (
+      {/* 13. Onboarding Modal First Time Derabanan is Opened */}
+      {isDerabananFirstTimeOpen && (
+        <Suspense fallback={null}>
           <DerabananFirstTimeModal
             isOpen={isDerabananFirstTimeOpen}
             selectedNusaj={derabananNusaj}
@@ -1103,8 +1169,8 @@ export default function App() {
               setIsDerabananFirstTimeOpen(false);
             }}
           />
-        )}
-      </Suspense>
+        </Suspense>
+      )}
 
       {/* 12. Offline Connectivity Indicator */}
       <OfflineIndicator />

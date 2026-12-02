@@ -76,8 +76,10 @@ export interface KaddishLine {
   variantHighlight?: {
     hebrewStandard: string;
     hebrewAseret: string;
+    hebrewStandardWord?: string;
     translitStandard: string;
     translitAseret: string;
+    translitStandardWord?: string;
     translitIvrisStandard?: string;
     translitIvrisAseret?: string;
     spanishStandard: string;
